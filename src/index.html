@@ -27,6 +27,7 @@
             <span class="active-nav-item">Explore</span>
             <a href="/create.html">Use Your Model</a>
             <a href="/retarget/index.html">Use Your Rigged Model</a>
+            <a href="/capture.html" data-motion-capture-handoff>Motion Capture</a>
         </div>
 
         <div style="display: inline-flex; align-items: center;">
@@ -194,10 +195,14 @@
                             </label>
                         </div>
 
-                        <button class="secondary-button" id="import-animations-button" data-tippy-content="Import GLB animations. Only Mesh2Motion rigs are supported at this time." aria-label="Import GLB animations. Only Mesh2Motion rigs are supported at this time.">
+                        <button class="secondary-button" id="import-animations-button" data-tippy-content="Import GLB animations or Motion Capture JSON. GLB imports still require Mesh2Motion-compatible rigs." aria-label="Import GLB animations or Motion Capture JSON. GLB imports still require Mesh2Motion-compatible rigs.">
                             <span class="material-symbols-outlined">upload</span>
                         </button>
                         <input id="import-animations-input" type="file" accept=".glb" multiple style="display:none" />
+
+                        <button class="secondary-button" id="motion-capture-rig-button" data-motion-capture-handoff data-tippy-content="Open Motion Capture with this rigged model." aria-label="Open Motion Capture with this rigged model.">
+                            <span class="material-symbols-outlined">videocam</span>
+                        </button>
 
                         <div class="download-combo">
                             <button id="export-button" data-tippy-content="Exporting will combine all animations into a single GLB file.">

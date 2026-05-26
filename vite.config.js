@@ -15,6 +15,7 @@ export default defineConfig({
   server:
     {
       host: true,
+      port: 5180,
       open: !is_code_sandbox // Open window if it's not a CodeSandbox
     },
   build:
@@ -26,7 +27,8 @@ export default defineConfig({
         input: {
           main: resolve(__dirname, 'src/index.html'),
           create: resolve(__dirname, 'src/create.html'),
-          retarget: resolve(__dirname, 'src/retarget/index.html')
+          retarget: resolve(__dirname, 'src/retarget/index.html'),
+          capture: resolve(__dirname, 'src/capture.html')
         }
       }
     },

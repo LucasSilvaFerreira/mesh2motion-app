@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { TransformControls } from 'three/examples/jsm/controls/TransformControls.js'
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js'
 import type { CustomViewHelper } from './lib/CustomViewHelper.ts'
 
 import tippy from 'tippy.js'
@@ -38,6 +39,7 @@ import { ModalDialog } from './lib/ModalDialog.ts'
 import { ModelCleanupUtility } from './lib/processes/load-model/ModelCleanupUtility.ts'
 import { SceneEnvironmentManager } from './lib/SceneEnvironmentManager.ts'
 import { CameraShake } from './lib/CameraShake.ts'
+import { save_current_capture_model } from './lib/CaptureModelHandoff.ts'
 
 export class Mesh2MotionEngine {
   public readonly camera = Generators.create_camera()
@@ -160,6 +162,73 @@ export class Mesh2MotionEngine {
   /** Trigger a gentle camera shake transition effect. */
   public shake_camera (intensity?: number, duration?: number): void {
     this.camera_shake.start(intensity, duration)
+  }
+
+  public async open_motion_capture_with_current_rig (): Promise<void> {
+    const skinned_meshes = this.animations_listing_step.active_skinned_meshes()
+    if (skinned_meshes.length === 0) {
+      new ModalDialog(
+        'Motion Capture',
+        'Bind or load a rigged model first. Motion Capture uses the current rigged Mesh2Motion model from the animation preview step.'
+      ).show()
+      return
+    }
+
+    try {
+      const buffer = await this.export_current_rig_for_capture(skinned_meshes)
+      await save_current_capture_model('Current Mesh2Motion Rig', buffer)
+      window.location.href = '/capture.html'
+    } catch (error) {
+      console.error('Could not prepare current rig for motion capture.', error)
+      new ModalDialog(
+        'Motion Capture',
+        'Could not prepare the current rig for motion capture. Try binding the model again, then reopen Motion Capture.'
+      ).show()
+    }
+  }
+
+  private async export_current_rig_for_capture (skinned_meshes: THREE.SkinnedMesh[]): Promise<ArrayBuffer> {
+    const export_scene = new Scene()
+    const original_parents = new Map<THREE.SkinnedMesh, THREE.Object3D | null>()
+
+    skinned_meshes.forEach((skinned_mesh) => {
+      original_parents.set(skinned_mesh, skinned_mesh.parent)
+      export_scene.add(skinned_mesh)
+    })
+
+    try {
+      return await new Promise<ArrayBuffer>((resolve, reject) => {
+        const exporter = new GLTFExporter()
+        exporter.parse(
+          export_scene,
+          (result: ArrayBuffer | { [key: string]: unknown }) => {
+            if (result instanceof ArrayBuffer) {
+              resolve(result)
+              return
+            }
+
+            const json = JSON.stringify(result)
+            const encoded = new TextEncoder().encode(json)
+            resolve(encoded.buffer.slice(encoded.byteOffset, encoded.byteOffset + encoded.byteLength))
+          },
+          (error: unknown) => reject(error),
+          {
+            binary: true,
+            onlyVisible: false,
+            embedImages: true
+          }
+        )
+      })
+    } finally {
+      skinned_meshes.forEach((skinned_mesh) => {
+        const original_parent = original_parents.get(skinned_mesh)
+        if (original_parent !== null && original_parent !== undefined) {
+          original_parent.add(skinned_mesh)
+        } else {
+          export_scene.remove(skinned_mesh)
+        }
+      })
+    }
   }
 
   public set_zoom_limits (min_distance: number, max_distance: number): void {

@@ -12,18 +12,7 @@ export default class CustomAnimationValidation {
     animation_clips: AnimationClip[],
     skinned_meshes: SkinnedMesh[]
   ): void {
-    if (skinned_meshes.length === 0) {
-      throw new Error('No skinned meshes available to validate animations.')
-    }
-
-    // Get target bone names from skeleton
-    const target_bone_names = new Set<string>()
-    skinned_meshes.forEach((skinned_mesh) => {
-      skinned_mesh.skeleton.bones.forEach((bone) => {
-        target_bone_names.add(bone.name.toLowerCase())
-      })
-    })
-
+    const target_bone_names = CustomAnimationValidation.get_target_bone_names(skinned_meshes)
     const animation_bone_names = CustomAnimationValidation.get_animation_bone_names(animation_clips)
 
     if (animation_bone_names.size === 0) {
@@ -42,6 +31,43 @@ export default class CustomAnimationValidation {
       throw new IncompatibleSkeletonError('The bone names dont match the Mesh2Motion rig exactly. ' +
         'The following bones were found in the animation but not in the Mesh2Motion skeleton: ' + missing_bones.join(', '))
     }
+  }
+
+  /**
+   * Validates partial animation data, such as Animateur motion-capture JSON.
+   * These files usually animate only major body joints, so the animation bones
+   * must exist on the target skeleton but do not need to cover every target bone.
+   */
+  static validate_animation_bones_are_subset (
+    animation_clips: AnimationClip[],
+    skinned_meshes: SkinnedMesh[]
+  ): void {
+    const target_bone_names = CustomAnimationValidation.get_target_bone_names(skinned_meshes)
+    const animation_bone_names = CustomAnimationValidation.get_animation_bone_names(animation_clips)
+
+    if (animation_bone_names.size === 0) {
+      throw new NoAnimationsError('We couldn\'t find any animation tracks in this file.')
+    }
+
+    const missing_bones = Array.from(animation_bone_names).filter(bone => !target_bone_names.has(bone))
+    if (missing_bones.length > 0) {
+      throw new IncompatibleSkeletonError('The captured animation contains bones that are not present in this Mesh2Motion rig: ' + missing_bones.join(', '))
+    }
+  }
+
+  private static get_target_bone_names (skinned_meshes: SkinnedMesh[]): Set<string> {
+    if (skinned_meshes.length === 0) {
+      throw new Error('No skinned meshes available to validate animations.')
+    }
+
+    const target_bone_names = new Set<string>()
+    skinned_meshes.forEach((skinned_mesh) => {
+      skinned_mesh.skeleton.bones.forEach((bone) => {
+        target_bone_names.add(bone.name.toLowerCase())
+      })
+    })
+
+    return target_bone_names
   }
 
   /**

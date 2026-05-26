@@ -1,0 +1,339 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <title style="display: none">Motion Capture - Mesh2Motion</title>
+    <link rel="icon" type="image/png" href="./images/favicon.png"/>
+    <link rel="shortcut icon" type="image/x-icon" href="/favicon.ico" />
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <link href="./styles.css" rel="stylesheet" crossorigin="anonymous" />
+    <link rel="stylesheet" href="./radio-button-group.css" crossorigin="anonymous" />
+    <link rel="stylesheet" href="./dialog.css" crossorigin="anonymous" />
+    <link rel="stylesheet" href="./settings-dropdown.css" crossorigin="anonymous" />
+    <style>
+        body {
+            overflow: hidden;
+            --capture-tool-panel-width: 420px;
+        }
+
+        #header-ui {
+            top: 58px;
+            left: 20px;
+            bottom: auto;
+        }
+
+        #capture-shell {
+            position: fixed;
+            top: 100px;
+            left: 20px;
+            right: calc(var(--capture-tool-panel-width) + 20px);
+            bottom: 20px;
+            display: grid;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 10px;
+        }
+
+        #tool-panel {
+            width: var(--capture-tool-panel-width);
+        }
+
+        .capture-stage {
+            min-width: 0;
+            min-height: 0;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .capture-stage-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            min-height: 28px;
+            color: var(--text-primary);
+            font-size: 0.9rem;
+            font-weight: 600;
+        }
+
+        .capture-stage-meta {
+            color: var(--text-alternate);
+            font-size: 0.75rem;
+            font-weight: 500;
+        }
+
+        #video-section,
+        #preview-section {
+            position: relative;
+            min-height: 0;
+            flex: 1;
+            overflow: hidden;
+            border: 1px solid var(--bg-tertiary);
+            border-radius: 8px;
+            background: #05070d;
+        }
+
+        #source-video,
+        #pose-overlay,
+        #preview-canvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            z-index: 0;
+        }
+
+        #source-video {
+            object-fit: contain;
+            background: #05070d;
+        }
+
+        #pose-overlay {
+            pointer-events: none;
+            z-index: 1;
+        }
+
+        #pose-overlay.crop-active {
+            cursor: crosshair;
+            pointer-events: auto;
+        }
+
+        #preview-canvas {
+            display: block;
+        }
+
+        .capture-control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+        }
+
+        .capture-control-row > button,
+        #stop-share-btn,
+        #export-btn {
+            width: 100%;
+            margin-right: 0;
+        }
+
+        .capture-control-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+        }
+
+        .capture-field {
+            display: flex;
+            flex-direction: column;
+            gap: 4px;
+            color: var(--text-primary);
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .capture-field input,
+        .capture-field select {
+            min-height: 34px;
+        }
+
+        .capture-check {
+            display: flex;
+            align-items: flex-start;
+            gap: 8px;
+            color: var(--text-primary);
+            font-size: 0.82rem;
+            line-height: 1.35;
+        }
+
+        .capture-check.is-disabled {
+            opacity: 0.55;
+        }
+
+        .capture-stats {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 8px;
+            color: var(--text-primary);
+            font-size: 0.8rem;
+        }
+
+        .capture-stat {
+            border: 1px solid var(--bg-tertiary);
+            border-radius: 8px;
+            padding: 8px;
+            background: var(--bg-primary);
+        }
+
+        .capture-stat span {
+            display: block;
+            margin-top: 2px;
+            color: var(--text-alternate);
+            font-weight: 600;
+        }
+
+        #preview-model-status {
+            color: var(--text-alternate);
+            font-size: 0.78rem;
+            line-height: 1.3;
+        }
+
+        #recording-badge {
+            color: #2f8f52;
+            font-size: 0.78rem;
+            font-weight: 700;
+        }
+
+        #recording-badge.recording {
+            color: #b62f3d;
+        }
+
+        #record-btn.recording {
+            background: #b62f3d;
+        }
+
+        #status-text {
+            min-height: 42px;
+            color: var(--text-alternate);
+            font-size: 0.8rem;
+            line-height: 1.4;
+        }
+
+        #status-text[data-tone="success"] {
+            color: #2f8f52;
+        }
+
+        #status-text[data-tone="error"] {
+            color: #b62f3d;
+        }
+
+        @media (max-width: 980px) {
+            body {
+                overflow: auto;
+            }
+
+            #capture-shell {
+                position: static;
+                grid-template-columns: 1fr;
+                height: calc(100vh - 320px);
+                min-height: 560px;
+                margin: 12px;
+            }
+        }
+    </style>
+</head>
+<body style="margin: 0">
+    <script type="module" src="./CaptureBootstrap.ts"></script>
+
+    <nav>
+        <div style="display: inline-flex; align-items: center">
+            <a href="https://mesh2motion.org"><img src="./images/mesh2motion.svg" width="200" /></a>
+            <a href="/">Explore</a>
+            <a href="/create.html">Use Your Model</a>
+            <span class="active-nav-item">Motion Capture</span>
+        </div>
+    </nav>
+
+    <div id="header-ui">
+        <div>Motion Capture from Video / Screen Share</div>
+    </div>
+
+    <div id="tool-panel">
+        <div id="capture-tools" class="capture-control-group">
+            <div class="capture-control-row">
+                <button id="share-screen-btn">Share Screen</button>
+                <button id="upload-video-btn" class="secondary-button">Upload Video</button>
+            </div>
+            <button id="stop-share-btn" class="secondary-button">Stop Source</button>
+            <input id="video-file-input" type="file" accept="video/*" style="display: none;">
+
+            <div id="preview-model-status">Loading current Mesh2Motion rig...</div>
+
+            <hr/>
+
+            <label class="capture-field" for="animation-name">
+                <span>Animation Name</span>
+                <input id="animation-name" type="text" placeholder="my-captured-motion">
+            </label>
+
+            <div class="capture-control-row">
+                <label class="capture-field" for="sample-rate">
+                    <span>Sample Rate</span>
+                    <select id="sample-rate">
+                        <option value="15">15 fps</option>
+                        <option value="10" selected>10 fps</option>
+                        <option value="5">5 fps</option>
+                    </select>
+                </label>
+                <label class="capture-field" for="character-color">
+                    <span>Color</span>
+                    <input id="character-color" type="color" value="#5eead4">
+                </label>
+            </div>
+
+            <label class="capture-field" for="smoothing">
+                <span>Pose Smoothing <span id="smoothing-value">0.55</span></span>
+                <input id="smoothing" type="range" min="0" max="0.85" step="0.05" value="0.55">
+            </label>
+
+            <label class="capture-check">
+                <input id="root-motion" type="checkbox" checked>
+                <span>Track root motion</span>
+            </label>
+
+            <label class="capture-check">
+                <input id="upper-body-only" type="checkbox">
+                <span>Upper-body source</span>
+            </label>
+
+            <label class="capture-check">
+                <input id="focus-crop" type="checkbox">
+                <span>Focus crop</span>
+            </label>
+
+            <div class="capture-control-row">
+                <button id="neutral-btn" class="secondary-button">Set Neutral</button>
+                <button id="reset-crop-btn" class="secondary-button">Reset Crop</button>
+            </div>
+
+            <hr/>
+
+            <div class="capture-control-row">
+                <button id="record-btn" class="primary-button">Start Record</button>
+                <button id="clear-btn" class="secondary-button">Clear</button>
+            </div>
+            <div>State: <span id="recording-badge">Idle</span></div>
+
+            <div class="capture-stats">
+                <div class="capture-stat">Tracked<span id="tracked-state">Waiting</span></div>
+                <div class="capture-stat">Confidence<span id="confidence-value">0%</span></div>
+                <div class="capture-stat">Frames<span id="frame-count">0</span></div>
+                <div class="capture-stat">Length<span id="duration-value">0.0s</span></div>
+            </div>
+
+            <button id="export-btn">Export Animation JSON</button>
+
+            <p id="status-text">Loading pose tracker...</p>
+        </div>
+    </div>
+
+    <div id="capture-shell">
+        <section class="capture-stage">
+            <div class="capture-stage-header">
+                <span>Pose Feed</span>
+                <span id="video-meta" class="capture-stage-meta">No source</span>
+            </div>
+            <div id="video-section">
+                <video id="source-video" autoplay muted playsinline></video>
+                <canvas id="pose-overlay"></canvas>
+            </div>
+        </section>
+        <section class="capture-stage">
+            <div class="capture-stage-header">
+                <span>Mapped Character</span>
+                <a href="./index.html" class="capture-stage-meta">Open Mesh2Motion</a>
+            </div>
+            <div id="preview-section">
+                <canvas id="preview-canvas"></canvas>
+            </div>
+        </section>
+    </div>
+</body>
+</html>

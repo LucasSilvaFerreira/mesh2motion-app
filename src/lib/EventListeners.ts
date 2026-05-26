@@ -55,6 +55,13 @@ export class EventListeners {
       this.bootstrap.show_learning_resources_dialog()
     })
 
+    document.querySelectorAll('[data-motion-capture-handoff]').forEach((element) => {
+      element.addEventListener('click', (event: Event) => {
+        event.preventDefault()
+        void this.bootstrap.open_motion_capture_with_current_rig()
+      })
+    })
+
     // listen for view helper changes
     document.getElementById('view-control-hitbox')?.addEventListener('pointerdown', (event: PointerEvent) => {
       if (this.bootstrap.view_helper.handleClick(event)) {

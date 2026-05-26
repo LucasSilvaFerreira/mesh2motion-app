@@ -1,5 +1,5 @@
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
-import { type AnimationClip } from 'three'
+import { AnimationClip, QuaternionKeyframeTrack, Vector3, VectorKeyframeTrack, type KeyframeTrack } from 'three'
 import { AnimationUtility } from './AnimationUtility.ts'
 import { type SkeletonType } from '../../enums/SkeletonType.ts'
 import { RigConfig } from '../../RigConfig.ts'
@@ -17,6 +17,45 @@ export interface AnimationLoadProgress {
   overallBytesLoaded: number
   overallBytesTotal: number
 }
+
+interface AnimateurAsset {
+  format: 'fast-poser-asset'
+  type: 'animation'
+  name: string
+  keyframes: Array<{
+    time: number
+    pose: Record<string, {
+      position: [number, number, number]
+      quaternion: [number, number, number, number]
+    }>
+  }>
+}
+
+const ANIMATEUR_BASE_JOINT_ORDER = [
+  'Hips',
+  'Spine',
+  'Head',
+  'Left_Upper_Arm',
+  'Left_Lower_Arm',
+  'Right_Upper_Arm',
+  'Right_Lower_Arm',
+  'Left_Upper_Leg',
+  'Left_Lower_Leg',
+  'Right_Upper_Leg',
+  'Right_Lower_Leg'
+] as const
+
+type AnimateurBaseJointName = typeof ANIMATEUR_BASE_JOINT_ORDER[number]
+
+interface ParsedAnimateurJointName {
+  base_name: AnimateurBaseJointName
+  character_index: number
+}
+
+const ANIMATEUR_BASE_JOINT_NAMES = new Set<string>(ANIMATEUR_BASE_JOINT_ORDER)
+const ANIMATEUR_ROOT_BASE_POSITION = new Vector3(0, 2.6, 0)
+const MESH2MOTION_HUMAN_PELVIS_BIND_POSITION = new Vector3(0, 0.050100177526474, 0.9167001247406006)
+const ANIMATEUR_TO_MESH2MOTION_ROOT_SCALE = 0.35
 
 export class AnimationLoader extends EventTarget {
   private readonly gltf_loader: GLTFLoader = new GLTFLoader()
@@ -145,10 +184,11 @@ export class AnimationLoader extends EventTarget {
   }
 
   /**
-   * Loads animations from a local GLB file and validates against target skeleton.
-   * @param file The GLB file to load
-   * @param skinned_meshes Target skinned meshes to validate against
+   * Loads animations from a local GLB or JSON file and validates against target skeleton.
+   * @param file The file to load
    * @param skeleton_scale Scale factor to apply to position keyframes
+   * @param metadata_override Optional metadata to override defaults
+   * @param skeleton_type Optional skeleton type to set for track cleaning
    * @returns Promise that resolves with the loaded animation clips
    * @throws {NoAnimationsError} If no animations found in file
    * @throws {LoadError} If file cannot be loaded
@@ -156,8 +196,18 @@ export class AnimationLoader extends EventTarget {
   public async load_animations_from_file (
     file: File,
     skeleton_scale: number = 1.0,
-    metadata_override: Partial<AnimationClipMetadata> = {}
+    metadata_override: Partial<AnimationClipMetadata> = {},
+    skeleton_type?: SkeletonType
   ): Promise<TransformedAnimationClipPair[]> {
+    if (skeleton_type !== undefined) {
+      this.skeleton_type = skeleton_type
+    }
+
+    const file_name = file.name.toLowerCase()
+    if (file_name.endsWith('.json')) {
+      return await this.load_animations_from_json_file(file, skeleton_scale, metadata_override)
+    }
+
     const file_url = URL.createObjectURL(file)
     const file_total = file.size > 0 ? file.size : 1
 
@@ -223,6 +273,136 @@ export class AnimationLoader extends EventTarget {
   }
 
   /**
+   * Loads animations from a JSON file in the animateur format.
+   */
+  private async load_animations_from_json_file (
+    file: File,
+    skeleton_scale: number = 1.0,
+    metadata_override: Partial<AnimationClipMetadata> = {}
+  ): Promise<TransformedAnimationClipPair[]> {
+    const text = await file.text()
+    let data: AnimateurAsset
+    try {
+      data = JSON.parse(text)
+    } catch (e) {
+      throw new LoadError('Invalid JSON format.')
+    }
+
+    if (data.format !== 'fast-poser-asset' || data.type !== 'animation') {
+      throw new LoadError('Unsupported JSON animation format. Expected animateur format.')
+    }
+
+    const clips = this.convert_animateur_to_animation_clips(data)
+    return this.process_loaded_animations(clips, skeleton_scale, metadata_override)
+  }
+
+  private convert_animateur_to_animation_clips (data: AnimateurAsset): AnimationClip[] {
+    const track_data: Record<string, { times: number[], values: number[] }> = {}
+    const source_root_base_position = this.get_first_animateur_root_position(data) ?? ANIMATEUR_ROOT_BASE_POSITION
+
+    data.keyframes.forEach(kf => {
+      Object.entries(kf.pose).forEach(([joint_name, transform]) => {
+        const parsed_joint_name = this.parse_animateur_joint_name(joint_name)
+        if (parsed_joint_name === null) {
+          return
+        }
+
+        // Mesh2Motion previews one target rig, so multi-character Animateur captures import character 0.
+        if (parsed_joint_name.character_index !== 0) {
+          return
+        }
+
+        const mapped_name = this.map_animateur_joint_to_mesh2motion(parsed_joint_name.base_name)
+        const mapped_position = this.map_animateur_position_to_mesh2motion(
+          parsed_joint_name.base_name,
+          transform.position,
+          source_root_base_position
+        )
+
+        const pos_track_name = `${mapped_name}.position`
+        const quat_track_name = `${mapped_name}.quaternion`
+
+        if (!track_data[pos_track_name]) track_data[pos_track_name] = { times: [], values: [] }
+        if (!track_data[quat_track_name]) track_data[quat_track_name] = { times: [], values: [] }
+
+        track_data[pos_track_name].times.push(kf.time)
+        track_data[pos_track_name].values.push(...mapped_position)
+
+        track_data[quat_track_name].times.push(kf.time)
+        track_data[quat_track_name].values.push(...transform.quaternion)
+      })
+    })
+
+    const tracks: any[] = Object.entries(track_data).map(([name, info]) => {
+      if (name.endsWith('.position')) {
+        return new VectorKeyframeTrack(name, info.times, info.values)
+      } else {
+        return new QuaternionKeyframeTrack(name, info.times, info.values)
+      }
+    })
+
+    const duration = data.keyframes.length > 0 ? data.keyframes[data.keyframes.length - 1].time : 0
+    return [new AnimationClip(data.name, duration, tracks)]
+  }
+
+  private parse_animateur_joint_name (joint_name: string): ParsedAnimateurJointName | null {
+    const suffix_match = String(joint_name || '').match(/^(.+)_(\d+)$/)
+    const base_name = suffix_match !== null ? suffix_match[1] : joint_name
+    if (!ANIMATEUR_BASE_JOINT_NAMES.has(base_name)) {
+      return null
+    }
+
+    return {
+      base_name: base_name as AnimateurBaseJointName,
+      character_index: suffix_match !== null ? Number.parseInt(suffix_match[2], 10) : 0
+    }
+  }
+
+  private get_first_animateur_root_position (data: AnimateurAsset): Vector3 | null {
+    for (const keyframe of data.keyframes) {
+      const root_transform = keyframe.pose.Hips_0 ?? keyframe.pose.Hips
+      if (root_transform?.position !== undefined) {
+        return new Vector3(...root_transform.position)
+      }
+    }
+
+    return null
+  }
+
+  private map_animateur_position_to_mesh2motion (
+    name: AnimateurBaseJointName,
+    position: [number, number, number],
+    source_root_base_position: Vector3
+  ): [number, number, number] {
+    if (name !== 'Hips') {
+      return position
+    }
+
+    const source_position = new Vector3(...position)
+    const root_delta = source_position.sub(source_root_base_position).multiplyScalar(ANIMATEUR_TO_MESH2MOTION_ROOT_SCALE)
+    const mapped_position = MESH2MOTION_HUMAN_PELVIS_BIND_POSITION.clone().add(root_delta)
+
+    return [mapped_position.x, mapped_position.y, mapped_position.z]
+  }
+
+  private map_animateur_joint_to_mesh2motion (name: AnimateurBaseJointName): string {
+    const mapping: Record<AnimateurBaseJointName, string> = {
+      Hips: 'pelvis',
+      Spine: 'spine_03',
+      Head: 'head',
+      Left_Upper_Arm: 'upperarm_l',
+      Left_Lower_Arm: 'lowerarm_l',
+      Right_Upper_Arm: 'upperarm_r',
+      Right_Lower_Arm: 'lowerarm_r',
+      Left_Upper_Leg: 'thigh_l',
+      Left_Lower_Leg: 'calf_l',
+      Right_Upper_Leg: 'thigh_r',
+      Right_Lower_Leg: 'calf_r'
+    }
+    return mapping[name]
+  }
+
+  /**
    * Processes raw animation clips from GLTF file
    */
   public process_loaded_animations (
@@ -234,7 +414,7 @@ export class AnimationLoader extends EventTarget {
     const cloned_animations = AnimationUtility.deep_clone_animation_clips(raw_animations)
 
     // Clean track data (remove position tracks except for specific cases)
-    AnimationUtility.clean_track_data(cloned_animations, this.skeleton_type)
+    AnimationUtility.clean_track_data(cloned_animations, this.skeleton_type as SkeletonType)
 
     // Apply skeleton scaling to position keyframes
     AnimationUtility.apply_skeleton_scale_to_position_keyframes(cloned_animations, skeleton_scale)
@@ -249,6 +429,7 @@ export class AnimationLoader extends EventTarget {
       }
     }))
   }
+
 
   /**
    * Emits enhanced progress event to listeners

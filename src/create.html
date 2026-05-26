@@ -36,6 +36,7 @@
         <a href="/">Explore</a>
         <span class="active-nav-item">Use Your Model</span>
         <a href="/retarget/index.html">Use Your Rigged Model</a>
+        <a href="/capture.html" data-motion-capture-handoff>Motion Capture</a>
       </div>
 
       <div style="display: inline-flex; align-items: center;">
@@ -442,6 +443,16 @@
             <div class="download-actions-row">
               <button class="no-style-button" id="action_back_to_edit_skeleton">
                 &#x2039; Back
+              </button>
+
+              <button
+                class="secondary-button"
+                id="motion-capture-rig-button"
+                data-motion-capture-handoff
+                data-tippy-content="Open Motion Capture with this rigged model."
+                aria-label="Open Motion Capture with this rigged model."
+              >
+                <span class="material-symbols-outlined">videocam</span>
               </button>
 
               <!-- testing the mirroring options. Hide this for now until we get a better implementation for per animations -->

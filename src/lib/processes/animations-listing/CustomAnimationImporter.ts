@@ -4,9 +4,10 @@ import { type AnimationClip, type SkinnedMesh } from 'three'
 import { type AnimationLoader } from './AnimationLoader.ts'
 import CustomAnimationValidation from './CustomAnimationValidation.ts'
 import { type AnimationClipMetadata, type TransformedAnimationClipPair } from './interfaces/TransformedAnimationClipPair.ts'
+import { type SkeletonType } from '../../enums/SkeletonType.ts'
 
 /**
- * Handles the importing of custom animations from GLB files.
+ * Handles the importing of custom animations from GLB and JSON files.
  * This class encapsulates the UI and logic for the import process.
  */
 export class CustomAnimationImporter extends EventTarget {
@@ -14,7 +15,8 @@ export class CustomAnimationImporter extends EventTarget {
   private readonly animation_loader: AnimationLoader
   private skinned_meshes_to_animate: SkinnedMesh[] = []
   private skeleton_scale: number = 1.0
-  private import_context_provider: (() => { skinned_meshes_to_animate: SkinnedMesh[], skeleton_scale: number }) | null = null
+  private skeleton_type: SkeletonType | undefined
+  private import_context_provider: (() => { skinned_meshes_to_animate: SkinnedMesh[], skeleton_scale: number, skeleton_type?: SkeletonType }) | null = null
   private enabled: boolean = true
   private has_added_event_listeners: boolean = false
 
@@ -25,12 +27,13 @@ export class CustomAnimationImporter extends EventTarget {
     this.add_event_listeners()
   }
 
-  public set_import_context (skinned_meshes_to_animate: SkinnedMesh[], skeleton_scale: number): void {
+  public set_import_context (skinned_meshes_to_animate: SkinnedMesh[], skeleton_scale: number, skeleton_type?: SkeletonType): void {
     this.skinned_meshes_to_animate = skinned_meshes_to_animate
     this.skeleton_scale = skeleton_scale
+    this.skeleton_type = skeleton_type
   }
 
-  public set_import_context_provider (provider: () => { skinned_meshes_to_animate: SkinnedMesh[], skeleton_scale: number }): void {
+  public set_import_context_provider (provider: () => { skinned_meshes_to_animate: SkinnedMesh[], skeleton_scale: number, skeleton_type?: SkeletonType }): void {
     this.import_context_provider = provider
   }
 
@@ -62,6 +65,10 @@ export class CustomAnimationImporter extends EventTarget {
       void this.handle_import_animations_input_change(event)
     })
 
+    if (this.ui.dom_import_animations_input != null) {
+      this.ui.dom_import_animations_input.accept = '.glb,.json'
+    }
+
     this.has_added_event_listeners = true
   }
 
@@ -84,11 +91,11 @@ export class CustomAnimationImporter extends EventTarget {
     try {
       for (const file of Array.from(files)) {
         const file_name = file.name.toLowerCase()
-        if (!file_name.endsWith('.glb')) {
-          new ModalDialog('Unsupported file type. Please select a GLB file.', 'Error').show()
+        if (!file_name.endsWith('.glb') && !file_name.endsWith('.json')) {
+          new ModalDialog('Unsupported file type. Please select a GLB or JSON file.', 'Error').show()
           continue
         }
-        await this.import_animation_glb(file)
+        await this.import_animation_from_file(file)
       }
     } finally {
       input.value = ''
@@ -101,29 +108,36 @@ export class CustomAnimationImporter extends EventTarget {
       return
     }
 
-    const { skinned_meshes_to_animate, skeleton_scale } = this.import_context_provider()
-    this.set_import_context(skinned_meshes_to_animate, skeleton_scale)
+    const { skinned_meshes_to_animate, skeleton_scale, skeleton_type } = this.import_context_provider()
+    this.set_import_context(skinned_meshes_to_animate, skeleton_scale, skeleton_type)
   }
 
-  private async import_animation_glb (file: File): Promise<{ success: boolean, clipCount: number }> {
+  private async import_animation_from_file (file: File): Promise<{ success: boolean, clipCount: number }> {
+    const is_json_import = file.name.toLowerCase().endsWith('.json')
     // tell the animation data these are custom animations to help differentiate for custom video previews
     // tags are unused right now, but I want to eventually use them to help filtering
     const metadata_override: Partial<AnimationClipMetadata> = {
       source_type: 'custom-import',
-      tags: []
+      tags: is_json_import ? ['motion-capture-json'] : []
     }
 
     try {
       const new_animation_clips = await this.animation_loader.load_animations_from_file(
         file,
         this.skeleton_scale,
-        metadata_override
+        metadata_override,
+        this.skeleton_type
       )
 
       // Validate custom animations against our target skeleton
       const animation_clip_names_imported = new_animation_clips.map(clip_pair => clip_pair.display_animation_clip.name).join(', ')
       const clips_to_validate: AnimationClip[] = new_animation_clips.map((clip_pair) => clip_pair.display_animation_clip)
-      CustomAnimationValidation.validate_animation_bones_match(clips_to_validate, this.skinned_meshes_to_animate)
+      
+      if (is_json_import) {
+        CustomAnimationValidation.validate_animation_bones_are_subset(clips_to_validate, this.skinned_meshes_to_animate)
+      } else {
+        CustomAnimationValidation.validate_animation_bones_match(clips_to_validate, this.skinned_meshes_to_animate)
+      }
 
       this.dispatchEvent(new CustomEvent<TransformedAnimationClipPair[]>('import-success', {
         detail: new_animation_clips

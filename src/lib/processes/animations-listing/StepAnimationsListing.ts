@@ -72,7 +72,8 @@ export class StepAnimationsListing extends EventTarget {
     this.custom_animation_importer.set_import_context_provider(() => {
       return {
         skinned_meshes_to_animate: this.skinned_meshes_to_animate,
-        skeleton_scale: this.skeleton_scale
+        skeleton_scale: this.skeleton_scale,
+        skeleton_type: this.skeleton_type
       }
     })
 
